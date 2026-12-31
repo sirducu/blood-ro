@@ -1,0 +1,25 @@
+namespace ro
+
+// The example account from the public IBAN registry.
+test "the registry example is valid" {
+    for s in ["RO49AAAA1B31007593840000", "ro49 aaaa 1b31 0075 9384 0000"] {
+        let iban = Iban.parse(s)?
+        assert iban.compact() == "RO49AAAA1B31007593840000"
+        assert iban.bank() == "AAAA"
+    }
+}
+
+priv fn iban_error(s: str) -> Option<IbanError> {
+    match try Iban.parse(s) { .Ok(_) => .None, .Err(e) => .Some(e) }
+}
+
+test "changed or swapped characters fail the check" {
+    assert iban_error("RO49AAAA1B31007593840001") == .Some(.CheckDigits)
+    assert iban_error("RO49AAAA1B31007539840000") == .Some(.CheckDigits)
+}
+
+test "malformed ibans are refused" {
+    for s in ["", "RO49", "DE89370400440532013000", "RO49AAA11B31007593840000", "RO4XAAAA1B31007593840000", "RO49AAAA1B3100759384000-"] {
+        assert iban_error(s) == .Some(.Format)
+    }
+}

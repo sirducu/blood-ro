@@ -1,0 +1,62 @@
+/// The small HTTPS transport behind `ro_net.anaf` and `ro_net.bnr`.
+///
+/// Both services stop at TLS 1.2, and Blood's own client speaks only TLS 1.3
+/// (https://github.com/anomalyco/blood/issues/177), so the working layer runs `curl`.
+namespace ro_net
+
+@derive(Eq, Show)
+pub struct Reply { pub status: u16, pub body: str }
+
+@derive(Copy, Eq, Show)
+pub enum FetchError {
+    /// `curl` could not be started.
+    NoCurl,
+    /// No reply. Holds curl's exit code, such as 6 (DNS), 28 (timeout) or 60 (certificate).
+    Transport { code: u8 },
+    /// The server answered with an unexpected status.
+    Status { code: u16 },
+}
+
+/// Sends one HTTPS request.
+pub service Fetch {
+    /// A `GET` without `json`, a `POST` with it. Any status counts as a reply.
+    fn send(url: str, json: Option<str>) -> Reply fails { FetchError }
+}
+
+/// Runs the `curl` found on `PATH`, with certificate checks on and a 30 second limit.
+pub layer Fetch.Curl: Fetch needs { std.sys.Process } {
+    fn send(url: str, json: Option<str>) -> Reply fails { FetchError } {
+        // `-q` ignores ~/.curlrc, which could turn certificate checks off.
+        let cmd = std.sys.argv_command(["curl", "-q", "-sS", "--proto", "=https", "--max-time", "30", "--max-filesize", "4194304", "-w", "\n%{http_code}"])
+        cmd.stdout = std.sys.Stream.Capture // argv_command drops it by default
+        if json is .Some(body) {
+            std.sys.arg(mut cmd, "-H")
+            std.sys.arg(mut cmd, "Content-Type: application/json")
+            std.sys.arg(mut cmd, "--data-raw")
+            std.sys.arg(mut cmd, body)
+        }
+        std.sys.arg(mut cmd, "--")
+        std.sys.arg(mut cmd, url)
+        let out = std.sys.Process.run_status(cmd) ?? fail .NoCurl
+        match out.status {
+            .Code(0) => read_reply(out.stdout)?,
+            .Code(c) => fail .Transport { code: c },
+            _ => fail .Transport { code: 255 },
+        }
+    }
+}
+
+/// Answers every request with the same reply, for tests.
+pub layer Fetch.Fixed(status: u16, body: str): Fetch {
+    fn send(_url: str, _json: Option<str>) -> Reply fails { FetchError } {
+        Reply { status, body: body.clone() }
+    }
+}
+
+/// Splits the status line that `-w` appends from the body.
+priv fn read_reply(text: str) -> Reply fails { FetchError } {
+    let n = text.len()
+    if n < 4 || text.byte(n - 4) != '\n' { fail .Transport { code: 255 } }
+    let code = std.num.parse_u64(text[n - 3..n]) ?? fail .Transport { code: 255 }
+    Reply { status: code.to_u16(), body: text[0..n - 4].clone() }
+}

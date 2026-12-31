@@ -1,0 +1,76 @@
+/// Company lookup in ANAF's public VAT register (web service version 9).
+namespace ro_net.anaf
+
+/// ANAF accepts at most this many codes in one request, and one request per second.
+pub const MAX_CODES: u64 = 100
+
+priv const URL: str = "https://webservicesp.anaf.ro/api/PlatitorTvaRest/v9/tva"
+
+/// A company as registered at ANAF on the requested date.
+@derive(Eq, Show)
+pub struct Company {
+    pub cui: u64,
+    pub name: str,
+    pub address: str,
+    /// Trade register number, such as `J2002000372404`. Can be empty.
+    pub trade_register: str,
+    pub vat_payer: bool,
+    pub inactive: bool,
+}
+
+/// More than `MAX_CODES` codes in one request.
+@derive(Copy, Eq, Show)
+pub struct TooMany {}
+
+/// ANAF answered with something this version does not understand.
+@derive(Copy, Eq, Show)
+pub struct BadReply {}
+
+@derive(std.Json)
+priv struct Query { cui: u64, data: str }
+
+@derive(std.Json)
+priv struct General { cui: u64, denumire: str, adresa: str, nrRegCom: str }
+
+@derive(std.Json, Copy)
+priv struct Vat { scpTVA: bool }
+
+@derive(std.Json, Copy)
+priv struct Inactive { statusInactivi: bool }
+
+@derive(std.Json)
+priv struct Entry { date_generale: General, inregistrare_scop_Tva: Vat, stare_inactiv: Inactive }
+
+@derive(std.Json)
+priv struct Reply { found: Vec<Entry> }
+
+/// Looks up companies as of `date`. Codes ANAF does not know are missing from the result.
+/// The caller keeps to one request per second.
+pub fn lookup_all(codes: [ro.Cui], date: std.time.Date) -> Vec<Company> needs { ro_net.Fetch } fails { TooMany, BadReply, ro_net.FetchError } {
+    if codes.len() > MAX_CODES { fail TooMany {} }
+    let out: Vec<Company> = []
+    if codes.len() == 0 { return out }
+    let day = std.time.format_date(date)
+    let body: Vec<Query> = []
+    for c in codes { body.push(Query { cui: c.value(), data: day.clone() }) }
+    let resp = ro_net.Fetch.send(URL, .Some(std.json.encode(body)))?
+    // When none of the codes exist, ANAF answers 404 with the usual JSON body.
+    if resp.status != 200 && resp.status != 404 { fail ro_net.FetchError.Status { code: resp.status } }
+    let reply = std.json.decode<Reply>(resp.body) ?? fail BadReply {}
+    for e in reply.found {
+        out.push(Company {
+            cui: e.date_generale.cui,
+            name: e.date_generale.denumire.clone(),
+            address: e.date_generale.adresa.clone(),
+            trade_register: e.date_generale.nrRegCom.clone(),
+            vat_payer: e.inregistrare_scop_Tva.scpTVA,
+            inactive: e.stare_inactiv.statusInactivi,
+        })
+    }
+    out
+}
+
+/// Looks up one company as of `date`; `None` when ANAF does not know the code.
+pub fn lookup(code: ro.Cui, date: std.time.Date) -> Option<Company> needs { ro_net.Fetch } fails { TooMany, BadReply, ro_net.FetchError } {
+    lookup_all([code], date)?.get_cloned(0)
+}

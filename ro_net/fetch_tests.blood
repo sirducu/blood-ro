@@ -1,0 +1,9 @@
+namespace ro_net
+
+test "the status line is split from the body" {
+    assert read_reply("{\"a\":1}\n200")? == Reply { status: 200, body: "{\"a\":1}" }
+    assert read_reply("\n404")? == Reply { status: 404, body: "" }
+    for s in ["", "200", "body200", "body\nabc"] {
+        assert (try read_reply(s)) is .Err(_)
+    }
+}

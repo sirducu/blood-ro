@@ -1,0 +1,48 @@
+/// `ro_cli cui <code>`, `ro_cli iban <iban>` or `ro_cli curs <currency>`.
+namespace ro_cli
+
+priv fn cui(text: str) -> str needs { ro_net.Fetch, std.sys.Clock } fails { ro.CuiError, ro_net.anaf.TooMany, ro_net.anaf.BadReply, ro_net.FetchError } {
+    let code = ro.Cui.parse(text)?
+    let today = std.time.utc(std.time.Timestamp { ns: std.time.wall_ns() }).date
+    match ro_net.anaf.lookup(code, today)? {
+        .Some(c) => "${c.name}\n${c.address}\nplătitor TVA: ${c.vat_payer}, inactiv: ${c.inactive}\n",
+        .None => "CUI corect, dar necunoscut la ANAF\n",
+    }
+}
+
+priv fn curs(currency: str) -> str needs { ro_net.Fetch } fails { ro_net.bnr.BadReply, ro_net.FetchError } {
+    let rates = ro_net.bnr.latest()?
+    match rates.get(currency) {
+        .Some(r) => "${rates.date}: ${r.multiplier} $currency = ${r.ten_thousandths / 10_000}.${std.text.show(r.ten_thousandths % 10_000 + 10_000)[1..5]} lei\n",
+        .None => "monedă necunoscută\n",
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, ro_net.Fetch.Curl } {
+        let args = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: ro_cli cui|iban|curs VALUE")
+            return 2
+        }
+        let out = try {
+            match args[0] {
+                "cui" => cui(args[1])?,
+                "curs" => curs(args[1])?,
+                "iban" => "IBAN corect, banca ${ro.Iban.parse(args[1])?.bank()}\n",
+                _ => "comandă necunoscută\n",
+            }
+        } catch {
+            ro_net.FetchError.NoCurl => { std.sys.Stdio.eprintln("curl nu e instalat"); return 1 },
+            ro_net.FetchError.Transport { code } => { std.sys.Stdio.eprintln("rețea: curl a ieșit cu $code"); return 1 },
+            ro_net.FetchError.Status { code } => { std.sys.Stdio.eprintln("răspuns HTTP $code"); return 1 },
+            ro.CuiError.Format => { std.sys.Stdio.eprintln("CUI: format greșit"); return 1 },
+            ro.CuiError.CheckDigit => { std.sys.Stdio.eprintln("CUI: cifra de control nu se potrivește"); return 1 },
+            ro.IbanError.Format => { std.sys.Stdio.eprintln("IBAN: format greșit"); return 1 },
+            ro.IbanError.CheckDigits => { std.sys.Stdio.eprintln("IBAN: cifrele de control nu se potrivesc"); return 1 },
+            _ => { std.sys.Stdio.eprintln("răspuns neașteptat de la serviciu"); return 1 },
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    }
+}

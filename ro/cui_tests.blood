@@ -1,0 +1,26 @@
+namespace ro
+
+test "valid codes parse with and without the prefix" {
+    for s in ["14399840", "RO14399840", " ro 14399840 "] {
+        assert Cui.parse(s)?.value() == 14399840
+    }
+}
+
+test "a wrong check digit is refused" {
+    assert (try Cui.parse("14399841")) == .Err(.CheckDigit)
+}
+
+test "malformed codes are refused" {
+    for s in ["", "RO", "1", "12345678901", "1439x840", "RORO14399840", "-14399840", "014399840", "１２"] {
+        assert (try Cui.parse(s)) == .Err(.Format)
+    }
+}
+
+test "exactly one check digit is accepted for any body" (seed: u64, mut random: std.Tape) {
+    let body = random.pick(999_999_999) + 1
+    let ok: u64 = 0
+    for d in 0..10 {
+        if (try Cui.parse("${body * 10 + d}")) is .Ok(_) { ok += 1 }
+    }
+    assert ok == 1
+}

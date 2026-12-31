@@ -1,0 +1,32 @@
+namespace ro_net.bnr
+
+priv const SAMPLE: str = r#"<?xml version="1.0" encoding="utf-8"?>
+<DataSet xmlns="https://www.bnr.ro/xsd"><Header><PublishingDate>2026-12-31</PublishingDate></Header>
+<Body><Cube date="2026-12-31"><Rate currency="EUR">5.3494</Rate><Rate currency="HUF" multiplier="100">1.4712</Rate><Rate currency="XAU">576.8</Rate></Cube></Body></DataSet>"#
+
+test "rates are read exactly" {
+    provide { ro_net.Fetch.Fixed(200, SAMPLE) } {
+        let r = latest()?
+        assert r.date == "2026-12-31"
+        assert r.all.len() == 3
+        assert r.get("EUR") == .Some(Rate { currency: "EUR", multiplier: 1, ten_thousandths: 53494 })
+        assert r.get("XAU") == .Some(Rate { currency: "XAU", multiplier: 1, ten_thousandths: 5768000 })
+        assert r.get("ABC") is .None
+    }
+}
+
+test "conversion honours the multiplier and rounds" {
+    let r = parse(SAMPLE)?
+    let eur = r.get("EUR") ?? fail std.NotFound {}
+    let huf = r.get("HUF") ?? fail std.NotFound {}
+    assert eur.to_bani(100_00)? == 534_94
+    assert eur.to_bani(1)? == 5
+    assert huf.to_bani(1_000_00)? == 14_71
+    assert (try eur.to_bani(std.u64.MAX)) is .Err(_)
+}
+
+test "a web page instead of rates is refused" {
+    for s in ["", "<html><body>curs</body></html>", "<Cube date=\"2026-12-31\"><Rate currency=\"EUR\">abc</Rate></Cube>"] {
+        assert (try parse(s)) is .Err(_)
+    }
+}

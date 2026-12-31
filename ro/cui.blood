@@ -1,0 +1,42 @@
+/// Romanian company codes (CUI/CIF), checked offline.
+namespace ro
+
+/// A CUI whose check digit is correct. This does not prove that the company exists.
+@derive(Copy, Eq, Show)
+pub struct Cui { priv number: u64 }
+
+/// Why a CUI was refused. Never carries the input, because it can identify a sole trader.
+@derive(Copy, Eq, Show)
+pub enum CuiError {
+    /// Not 2 to 10 digits, optionally after `RO`.
+    Format,
+    /// The last digit does not match the others.
+    CheckDigit,
+}
+
+priv const CUI_KEY: [u64; 9] = [7, 5, 3, 2, 1, 7, 5, 3, 2]
+
+/// Parses `14399840`, `RO14399840` or `ro 14399840`.
+pub fn Cui.parse(text: str) -> Cui fails { CuiError } {
+    let s = std.text.ascii_upper_str(text.trim())
+    let digits = if s.starts_with("RO") { s[2..s.len()].trim().clone() } else { s.clone() }
+    let n = digits.len()
+    if n < 2 || n > 10 { fail .Format }
+    let number: u64 = 0
+    for i in 0..n {
+        let b = digits.byte(i)
+        if b < '0' || b > '9' { fail .Format }
+        number = number * 10 + (b - '0').to_u64()
+    }
+    if digits.byte(0) == '0' { fail .Format }
+    let sum: u64 = 0
+    let body = n - 1
+    for i in 0..body {
+        sum += (digits.byte(i) - '0').to_u64() * CUI_KEY[9 - body + i]
+    }
+    if sum * 10 % 11 % 10 != number % 10 { fail .CheckDigit }
+    Cui { number }
+}
+
+/// The code as a number, without `RO`.
+pub fn Cui.value(c: Cui) -> u64 { c.number }

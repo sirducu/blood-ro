@@ -1,0 +1,47 @@
+/// Romanian IBANs, checked offline.
+namespace ro
+
+/// A Romanian IBAN with correct format and check digits. This does not prove the account exists.
+/// It has no `Show`, so an account number is not printed by accident.
+@derive(Eq)
+pub struct Iban { priv text: str }
+
+/// Why an IBAN was refused. Never carries the input.
+@derive(Copy, Eq, Show)
+pub enum IbanError {
+    /// Not `RO`, 2 digits, 4 bank letters and 16 letters or digits.
+    Format,
+    /// The two check digits do not match the rest.
+    CheckDigits,
+}
+
+/// Parses an IBAN in any letter case, with or without spaces.
+pub fn Iban.parse(text: str) -> Iban fails { IbanError } {
+    let s = std.text.ascii_upper_str(text.replace(" ", ""))
+    if s.len() != 24 || !s.starts_with("RO") { fail .Format }
+    for i in 2..24 {
+        let b = s.byte(i)
+        let digit = b >= '0' && b <= '9'
+        let letter = b >= 'A' && b <= 'Z'
+        let ok = if i < 4 { digit } else if i < 8 { letter } else { digit || letter }
+        if !ok { fail .Format }
+    }
+    // ISO 13616: move the first four characters to the end, read A as 10 to Z as 35, take mod 97.
+    let rem: u64 = 0
+    for i in 0..24 {
+        let b = s.byte((i + 4) % 24)
+        rem = if b <= '9' {
+            (rem * 10 + (b - '0').to_u64()) % 97
+        } else {
+            (rem * 100 + (b - 'A').to_u64() + 10) % 97
+        }
+    }
+    if rem != 1 { fail .CheckDigits }
+    Iban { text: s }
+}
+
+/// The 24 characters, upper case, without spaces.
+pub fn Iban.compact(iban: Iban) -> str { iban.text.clone() }
+
+/// The four-letter bank code, such as `BTRL`.
+pub fn Iban.bank(iban: Iban) -> str { iban.text[4..8].clone() }

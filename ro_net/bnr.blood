@@ -1,0 +1,91 @@
+/// Reference exchange rates published by the National Bank of Romania.
+namespace ro_net.bnr
+
+priv const URL: str = "https://curs.bnr.ro/nbrfxrates.xml"
+
+/// `multiplier` units of `currency` cost `ten_thousandths / 10_000` lei. Exact, no floating point.
+@derive(Eq, Show)
+pub struct Rate {
+    pub currency: str,
+    pub multiplier: u64,
+    pub ten_thousandths: u64,
+}
+
+/// The rates of one banking day.
+@derive(Eq, Show)
+pub struct Rates {
+    /// `YYYY-MM-DD`
+    pub date: str,
+    pub all: Vec<Rate>,
+}
+
+/// BNR answered with something this version does not understand.
+@derive(Copy, Eq, Show)
+pub struct BadReply {}
+
+/// Downloads the latest published rates.
+pub fn latest() -> Rates needs { ro_net.Fetch } fails { BadReply, ro_net.FetchError } {
+    let resp = ro_net.Fetch.send(URL, .None)?
+    if resp.status != 200 { fail ro_net.FetchError.Status { code: resp.status } }
+    parse(resp.body)?
+}
+
+/// Reads BNR's XML format.
+pub fn parse(text: str) -> Rates fails { BadReply } {
+    let s = xml.Scanner.new()
+    s.push(std.bytes.of_str(text))
+    s.finish()
+    let date = ""
+    let all: Vec<Rate> = []
+    let pending: Option<(str, u64)> = .None
+    loop {
+        let step = s.next() ?? fail BadReply {}
+        match step {
+            .Token { token } => {
+                let buf = s.buffer()
+                if token.kind is .StartTag && token.named(buf, "Cube") {
+                    let a = token.attr(buf, "date") ?? fail BadReply {}
+                    date = a.value(buf)
+                } else if token.kind is .StartTag && token.named(buf, "Rate") {
+                    let cur = token.attr(buf, "currency") ?? fail BadReply {}
+                    let mult: u64 = 1
+                    if token.attr(buf, "multiplier") is .Some(m) {
+                        mult = std.num.parse_u64(m.value(buf)) ?? fail BadReply {}
+                    }
+                    if mult == 0 { fail BadReply {} }
+                    pending = .Some((cur.value(buf), mult))
+                } else if token.kind is .Text {
+                    if std.mem.take(mut pending) is .Some(p) {
+                        let raw = std.text.from_utf8_slice(token.content(buf)) ?? fail BadReply {}
+                        all.push(Rate { currency: p.0.clone(), multiplier: p.1, ten_thousandths: parse_rate(raw.trim())? })
+                    }
+                }
+            },
+            .NeedMore | .Eof => break,
+        }
+    }
+    if date.is_empty() || all.is_empty() { fail BadReply {} }
+    Rates { date, all }
+}
+
+priv fn parse_rate(s: str) -> u64 fails { BadReply } {
+    let parts = s.split(".")
+    if parts.len() > 2 { fail BadReply {} }
+    let frac = if parts.len() == 2 { parts[1].clone() } else { "" }
+    if frac.len() > 4 { fail BadReply {} }
+    let digits = parts[0].clone()
+    digits.push(frac)
+    for _ in frac.len()..4 { digits.push("0") }
+    std.num.parse_u64(digits) ?? fail BadReply {}
+}
+
+/// The rate of a currency code such as `EUR`.
+pub fn Rates.get(r: Rates, currency: str) -> Option<Rate> {
+    r.all.find({ x => x.currency == currency })
+}
+
+/// Converts cents of this currency to bani, rounding halves up.
+pub fn Rate.to_bani(r: Rate, cents: u64) -> u64 fails { std.Overflow } {
+    let per = r.multiplier.checked_mul(10_000)?
+    cents.checked_mul(r.ten_thousandths)?.checked_add(per / 2)? / per
+}

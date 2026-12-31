@@ -1,0 +1,8 @@
+Package {
+    name: "ro_cli"
+    entry: "ro_cli.main"
+    deps: [
+        Dep { name: "ro", source: .Path { path: "../../ro" }, caps: [] }
+        Dep { name: "ro_net", source: .Path { path: "../../ro_net" }, caps: [.Process] }
+    ]
+}

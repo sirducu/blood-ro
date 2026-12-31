@@ -1,0 +1,46 @@
+namespace ro_net.anaf
+
+// The shape of a real v9 reply, with an invented company.
+priv const FOUND: str = r#"{"found":[{"date_generale":{"data":"2026-12-31","cui":14399840,"denumire":"EXEMPLU ȘI FIII SRL","adresa":"BUCUREŞTI","telefon":"","nrRegCom":"J2002000000001"},"inregistrare_scop_Tva":{"scpTVA":true,"perioade_TVA":[]},"stare_inactiv":{"dataInactivare":"","statusInactivi":false}}],"notFound":[]}"#
+
+test "a company is read from the reply" {
+    provide { ro_net.Fetch.Fixed(200, FOUND) } {
+        let c = lookup(ro.Cui.parse("RO14399840")?, std.time.parse_date("2026-12-31")?)?
+        assert c == .Some(Company {
+            cui: 14399840,
+            name: "EXEMPLU ȘI FIII SRL",
+            address: "BUCUREŞTI",
+            trade_register: "J2002000000001",
+            vat_payer: true,
+            inactive: false,
+        })
+    }
+}
+
+test "an unknown code is none even though anaf answers 404" {
+    provide { ro_net.Fetch.Fixed(404, r#"{"found":[],"notFound":[14399840]}"#) } {
+        assert lookup(ro.Cui.parse("14399840")?, std.time.parse_date("2026-12-31")?)? is .None
+    }
+}
+
+test "a retired endpoint is an error, not an unknown company" {
+    provide { ro_net.Fetch.Fixed(404, r#"{"title":"Not Found","status":404}"#) } {
+        let bad = try { let _ = lookup(ro.Cui.parse("14399840")?, std.time.parse_date("2026-12-31")?)?; false } catch { BadReply {} => true, _ => ? }
+        assert bad
+    }
+}
+
+test "more than 100 codes are refused before any request" {
+    provide { ro_net.Fetch.Fixed(500, "") } {
+        let codes = Vec.filled(101, ro.Cui.parse("14399840")?)
+        let refused = try { let _ = lookup_all(codes, std.time.parse_date("2026-12-31")?)?; false } catch { TooMany {} => true, _ => ? }
+        assert refused
+    }
+}
+
+test "a server error is reported with its status" {
+    provide { ro_net.Fetch.Fixed(503, "") } {
+        let r = try { let _ = lookup(ro.Cui.parse("14399840")?, std.time.parse_date("2026-12-31")?)?; 0 } catch { ro_net.FetchError.Status { code } => code, _ => ? }
+        assert r == 503
+    }
+}

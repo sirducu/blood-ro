@@ -1,0 +1,4 @@
+Workspace {
+    members: ["ro", "ro_net", "examples/ro_cli"]
+    toolchain: "0.0.28"
+}
