@@ -1,10 +1,10 @@
 /// Romanian public services: company lookup at ANAF and exchange rates from BNR.
 Package {
     name: "ro_net"
-    version: "0.1.0"
+    version: "0.1.1"
     caps: [.Process]
     deps: [
-        Dep { name: "ro", source: .Path { path: "../ro" }, caps: [] }
+        Dep { name: "ro", caps: [] }
         Dep { name: "xml", source: .Blood, caps: [] }
     ]
 }

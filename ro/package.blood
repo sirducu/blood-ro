@@ -1,6 +1,6 @@
 /// Offline checks for Romanian company codes (CUI) and IBANs. Needs no capabilities.
 Package {
     name: "ro"
-    version: "0.1.0"
+    version: "0.1.1"
     caps: []
 }

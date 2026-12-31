@@ -12,8 +12,8 @@ Romanian company codes, IBANs, ANAF company lookup and BNR exchange rates for [B
 ## Add it
 
 ```sh
-blood pkg add github:sirducu/blood-ro@v0.1.0 --path ro
-blood pkg add github:sirducu/blood-ro@v0.1.0 --path ro_net --caps Process
+blood pkg add github:sirducu/blood-ro@v0.1.1 --path ro
+blood pkg add github:sirducu/blood-ro@v0.1.1 --path ro_net --caps Process
 ```
 
 ## Check a CUI or an IBAN
